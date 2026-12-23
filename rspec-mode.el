@@ -4,7 +4,7 @@
 ;; Author: Peter Williams, et al.
 ;; URL: http://github.com/pezra/rspec-mode
 ;; Created: 2011
-;; Version: 1.21
+;; Version: 1.22
 ;; Keywords: rspec ruby
 ;; Package-Requires: ((ruby-mode "1.0") (cl-lib "0.4"))
 
@@ -51,6 +51,7 @@
 ;;
 ;;; Change Log:
 ;;
+;; 1.22 - Support Rails request specs and `rspec-prefer-request-specs'.
 ;; 1.21 - New option `rspec-docker-file-name'.
 ;; 1.20 - Fix a regression of `rspec-run-last-failed'
 ;; 1.19 - Fix bugs about change of buffer naming
@@ -295,6 +296,13 @@ List of directories whose names should be omitted when looking
 for spec files corresponding to files inside them."
   :type '(repeat string)
   :safe 'listp
+  :group 'rspec-mode)
+
+(defcustom rspec-prefer-request-specs nil
+  "Prefer Rails request specs when both or neither spec exists.
+If only one of the controller and request specs exists, use it."
+  :type 'boolean
+  :safe 'booleanp
   :group 'rspec-mode)
 
 (defcustom rspec-autosave-buffer nil
@@ -596,16 +604,31 @@ to navigate to the example or method corresponding to point."
       (rspec-target-file-for (buffer-file-name))
     (rspec-spec-file-for (buffer-file-name))))
 
+(defun rspec--controller-spec (spec)
+  "Choose between controller SPEC and its corresponding request spec."
+  (let* ((request (replace-regexp-in-string
+                   "/spec/controllers/\\(.+\\)_controller_spec\\.rb\\'"
+                   "/spec/requests/\\1_spec.rb" spec t))
+         (preferred (if rspec-prefer-request-specs request spec))
+         (other (if rspec-prefer-request-specs spec request)))
+    (if (or (file-exists-p preferred) (not (file-exists-p other)))
+        preferred
+      other)))
+
 (defun rspec-spec-file-for (a-file-name)
   "Find spec for the specified file."
   (if (rspec-spec-file-p a-file-name)
       a-file-name
-    (let ((replace-regex (if (rspec-target-in-holder-dir-p a-file-name)
-                             "^\\.\\./[^/]+/"
-                           "^\\.\\./"))
-          (relative-file-name (file-relative-name a-file-name (rspec-spec-directory a-file-name))))
-      (rspec-specize-file-name (expand-file-name (replace-regexp-in-string replace-regex "" relative-file-name)
-                                                 (rspec-spec-directory a-file-name))))))
+    (let* ((replace-regex (if (rspec-target-in-holder-dir-p a-file-name)
+                              "^\\.\\./[^/]+/"
+                            "^\\.\\./"))
+           (relative-file-name (file-relative-name a-file-name (rspec-spec-directory a-file-name)))
+           (spec (rspec-specize-file-name
+                  (expand-file-name (replace-regexp-in-string replace-regex "" relative-file-name)
+                                    (rspec-spec-directory a-file-name)))))
+      (if (string-match-p "/app/controllers/.+_controller\\.rb\\'" a-file-name)
+          (rspec--controller-spec spec)
+        spec))))
 
 (defun rspec-target-in-holder-dir-p (a-file-name)
   (string-match (concat "^" (concat
@@ -617,6 +640,14 @@ to navigate to the example or method corresponding to point."
 
 (defun rspec-target-file-for (a-spec-file-name)
   "Find the target for A-SPEC-FILE-NAME."
+  (or (rspec--conventional-target a-spec-file-name)
+      (when (string-match "/spec/requests/\\(.+\\)_spec\\.rb\\'" a-spec-file-name)
+        (let ((controller (replace-match "/app/controllers/\\1_controller.rb" t nil
+                                         a-spec-file-name)))
+          (when (file-exists-p controller) controller)))))
+
+(defun rspec--conventional-target (a-spec-file-name)
+  "Find a source file mirroring the path of A-SPEC-FILE-NAME."
   (cl-loop for extension in (list "rb" "rake")
            for candidate = (rspec-targetize-file-name a-spec-file-name
                                                       extension)

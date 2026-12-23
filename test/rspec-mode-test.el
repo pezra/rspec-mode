@@ -35,3 +35,42 @@
   (should (rspec--test-compilation-match-p "     [Screenshot Image]: ./capybara/some_file_123.png" 'info))
   (should (rspec--test-compilation-match-p "     [Screenshot]: ./capybara/some_file_123.png" 'info))
   (should (rspec--test-compilation-match-p "     Image Screenshot: ./capybara/some_file_123.png" 'info)))
+
+(defmacro rspec--with-test-controller (&rest body)
+  "Run BODY with a temporary controller and both spec paths."
+  (declare (indent 0))
+  `(let* ((default-directory (file-name-as-directory (make-temp-file "rspec-" t)))
+          (source (expand-file-name "app/controllers/admin/users_controller.rb"))
+          (controller-spec (expand-file-name "spec/controllers/admin/users_controller_spec.rb"))
+          (request-spec (expand-file-name "spec/requests/admin/users_spec.rb"))
+          (rspec-prefer-request-specs nil))
+     (unwind-protect
+         (progn
+           (make-directory (file-name-directory controller-spec) t)
+           (make-directory (file-name-directory request-spec) t)
+           (make-directory (file-name-directory source) t)
+           (write-region "" nil "Gemfile" nil 'silent)
+           (write-region "" nil source nil 'silent)
+           ,@body)
+       (delete-directory default-directory t))))
+
+(ert-deftest rspec-controller-to-existing-spec ()
+  (dolist (kind '(controller request))
+    (rspec--with-test-controller
+      (let ((existing (if (eq kind 'controller) controller-spec request-spec)))
+        (write-region "" nil existing nil 'silent)
+        (dolist (rspec-prefer-request-specs '(nil t))
+          (should (equal (rspec-spec-file-for source) existing)))))))
+
+(ert-deftest rspec-spec-to-controller ()
+  (rspec--with-test-controller
+    (write-region "" nil controller-spec nil 'silent)
+    (write-region "" nil request-spec nil 'silent)
+    (should (equal (rspec-target-file-for controller-spec) source))
+    (should (equal (rspec-target-file-for request-spec) source))))
+
+(ert-deftest rspec-controller-without-existing-specs ()
+  (rspec--with-test-controller
+    (should (equal (rspec-spec-file-for source) controller-spec))
+    (let ((rspec-prefer-request-specs t))
+      (should (equal (rspec-spec-file-for source) request-spec)))))
