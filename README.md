@@ -70,6 +70,18 @@ Keybinding | Description                                                    |
 
 See `rspec-mode.el` for further usage.
 
+### Rails request specs
+
+For `app/controllers/admin/users_controller.rb`, both
+`spec/controllers/admin/users_controller_spec.rb` and
+`spec/requests/admin/users_spec.rb` are supported. If only one exists,
+`C-c , t` and `C-c , v` use it. When both or neither exist, controller
+specs are preferred by default. To prefer request specs instead:
+
+```elisp
+(setq rspec-prefer-request-specs t)
+```
+
 ### Hooks
 
 Any functions in `rspec-before-verification-hook` will be executed
